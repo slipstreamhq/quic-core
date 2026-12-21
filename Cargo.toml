@@ -1,0 +1,28 @@
+[package]
+name         = "quic-core"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.92"
+license      = "Apache-2.0 OR MIT"
+authors      = ["Henrik Ma Johansson <dahankzter@gmail.com>"]
+repository   = "https://github.com/slipstreamhq/quic-core"
+readme       = "README.md"
+description  = "Pure-Rust #![no_std] + alloc, #![forbid(unsafe_code)] sans-IO RFC 9000/9001/9002 QUIC v1 and RFC 9114 HTTP/3 protocol core with pluggable hardware crypto, CUBIC congestion control, and per-core RSS CID routing."
+keywords     = ["quic", "http3", "no-std", "sans-io", "rfc9000"]
+categories   = ["network-programming", "no-std", "web-programming::http-server"]
+
+[features]
+default = ["std", "h3"]
+std     = ["ed25519-dalek/std", "zeroize/std"]
+h3      = []
+
+[dependencies]
+ed25519-dalek = { version = "2", default-features = false, features = ["zeroize"] }
+x25519-dalek  = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
+zeroize       = { version = "1.8", default-features = false }
+
+[dev-dependencies]
+bytes       = "1"
+quinn-proto = { version = "0.11", default-features = false, features = ["rustls-ring"] }
+rcgen       = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+rustls      = { version = "0.23", default-features = false, features = ["ring", "std"] }
