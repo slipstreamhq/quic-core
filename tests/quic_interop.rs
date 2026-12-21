@@ -1110,3 +1110,62 @@ fn http3_keepalive_300_sequential_requests_reaps_streams_and_replenishes_max_str
         client.get(cid).unwrap().active_stream_count()
     );
 }
+
+#[test]
+fn endpoint_evicts_draining_slots_under_rapid_handshake_churn() {
+    let (cert, pkcs8) = generate_ed25519_cert();
+    let crypto_s = Arc::new(SoftQuicCryptoProvider::new(b"churn-srv"));
+    let crypto_c = Arc::new(SoftQuicCryptoProvider::new(b"churn-cli"));
+    let signer = Arc::new(Ed25519TlsSigner::from_pkcs8_der(&pkcs8, vec![cert.clone()]).unwrap());
+    let verifier = Arc::new(Ed25519LeafCertVerifier {
+        pinned_leaf_der: Some(cert),
+    });
+
+    // Server capped at max_connections=2 must still accept 10 back-to-back
+    // handshakes + CONNECTION_CLOSE cycles without stalling on draining timers.
+    let mut server = QuicEndpoint::new(
+        QuicConfig::server(crypto_s, signer, vec![H3_ALPN.to_vec()]),
+        0,
+        2,
+    );
+    let srv_addr = PeerAddr::v4([10, 0, 2, 15], 8443);
+    let mut now_us = 1_000u64;
+
+    for i in 0..10u16 {
+        let mut client = QuicEndpoint::new(
+            QuicConfig::client(
+                Arc::clone(&crypto_c) as Arc<dyn QuicCryptoProvider>,
+                Arc::clone(&verifier) as Arc<dyn quic_core::Tls13CertVerifier>,
+                vec![H3_ALPN.to_vec()],
+            ),
+            0,
+            2,
+        );
+        let cli_addr = PeerAddr::v4([10, 0, 2, 2], 40_000 + i);
+        let cid = client
+            .connect(srv_addr, "metal.local".to_string(), now_us)
+            .unwrap();
+        drive_pair(
+            &mut client,
+            &mut server,
+            cli_addr,
+            srv_addr,
+            &mut now_us,
+            None,
+        );
+        assert!(
+            client.get(cid).unwrap().is_established(),
+            "handshake {i} failed to establish under max_connections=2"
+        );
+        client.get_mut(cid).unwrap().close(true, 0, b"done", now_us);
+        drive_pair(
+            &mut client,
+            &mut server,
+            cli_addr,
+            srv_addr,
+            &mut now_us,
+            None,
+        );
+    }
+    assert!(server.connection_count() <= 2);
+}

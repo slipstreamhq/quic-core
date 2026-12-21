@@ -192,7 +192,20 @@ impl QuicEndpoint {
             && self.cfg.server_signer.is_some()
         {
             if self.conns.len() >= self.max_connections {
-                return Ok(None);
+                // Evict the oldest closing/draining connection so rapid
+                // connection churn never starves new handshakes.
+                let evict = self
+                    .conns
+                    .iter()
+                    .find(|(_, e)| e.conn.is_closing_or_closed())
+                    .map(|(&id, e)| (id, e.peer, e.conn.local_cid(), e.conn.orig_dcid()));
+                if let Some((ev_id, ev_peer, ev_lcid, ev_odcid)) = evict {
+                    self.conns.remove(&ev_id);
+                    self.by_local_cid.remove(&ev_lcid);
+                    self.by_orig_dcid.remove(&(ev_peer, ev_odcid));
+                } else {
+                    return Ok(None);
+                }
             }
             let id = ConnId(self.next_conn_id);
             self.next_conn_id += 1;
